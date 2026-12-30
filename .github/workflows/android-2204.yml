@@ -1,0 +1,46 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      serverUrl:
+        description: "默认服务器地址（可留空，App 首次启动也能手填）"
+        required: false
+        default: ""
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build debug APK
+        env:
+          SERVER_URL: ${{ github.event.inputs.serverUrl }}
+        run: |
+          if [ -z "$SERVER_URL" ] && [ -f TUNNEL_URL.txt ]; then SERVER_URL="$(cat TUNNEL_URL.txt)"; fi
+          if [ -n "$SERVER_URL" ]; then
+            gradle -p android "-PserverUrl=$SERVER_URL" assembleDebug --no-daemon
+          else
+            gradle -p android assembleDebug --no-daemon
+          fi
+
+      - name: Copy APK with friendly name
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk jileyuan-2.0.7-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jileyuan-debug-apk
+          path: jileyuan-2.0.7-debug.apk
+          if-no-files-found: error
