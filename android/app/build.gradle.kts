@@ -13,13 +13,27 @@ android {
         applicationId = "com.xiaofujia.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.0.7"
+        versionCode = 19
+        versionName = "2.0.8"
         buildConfigField("String", "DEFAULT_SERVER", "\"$serverUrl\"")
     }
 
+    signingConfigs {
+        create("shared") {
+            storeFile = file("keystore.p12")
+            storePassword = "jly2026key"
+            keyAlias = "jileyuan"
+            keyPassword = "jly2026key"
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
+            signingConfig = signingConfigs.getByName("shared")
             isMinifyEnabled = false
         }
     }
