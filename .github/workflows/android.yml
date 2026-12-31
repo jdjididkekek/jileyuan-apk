@@ -37,10 +37,10 @@ jobs:
           fi
 
       - name: Copy APK with friendly name
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk jileyuan-2.0.7-debug.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk jileyuan-2.0.8-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: jileyuan-debug-apk
-          path: jileyuan-2.0.7-debug.apk
+          path: jileyuan-2.0.8-debug.apk
           if-no-files-found: error
