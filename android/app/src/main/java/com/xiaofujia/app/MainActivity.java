@@ -3,6 +3,8 @@ package com.xiaofujia.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -11,8 +13,11 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.View;
+import android.media.MediaScannerConnection;
+import android.provider.MediaStore;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.telephony.TelephonyManager;
 import android.telephony.SubscriptionManager;
@@ -21,7 +26,9 @@ import android.text.TextUtils;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import android.text.InputType;
+import android.util.Base64;
 import android.view.ViewGroup;
+import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JsPromptResult;
@@ -29,6 +36,7 @@ import android.webkit.JsResult;
 import android.webkit.ValueCallback;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.URLUtil;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -37,6 +45,9 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -112,7 +123,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setOffscreenPreRaster(false);
         s.setLoadsImagesAutomatically(true);
-        s.setUserAgentString(s.getUserAgentString() + " JileyuanApp/2.0.7");
+        s.setUserAgentString(s.getUserAgentString() + " JileyuanApp/2.0.8");
         web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
@@ -150,6 +161,31 @@ public class MainActivity extends Activity {
                     } else {
                         askServer();
                     }
+                }
+            }
+        });
+
+        web.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                try {
+                    if (url == null) return;
+                    if (url.startsWith("blob:") || url.startsWith("data:")) return;
+                    String fileName = URLUtil.guessFileName(url, contentDisposition, mimetype);
+                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                    if (userAgent != null) req.addRequestHeader("User-Agent", userAgent);
+                    if (mimetype != null) req.setMimeType(mimetype);
+                    req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    req.setTitle(fileName);
+                    req.setDescription("极乐园下载");
+                    if (Build.VERSION.SDK_INT >= 29 || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+                    }
+                    DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                    dm.enqueue(req);
+                    Toast.makeText(MainActivity.this, "开始下载：" + fileName, Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) {}
                 }
             }
         });
@@ -364,6 +400,7 @@ public class MainActivity extends Activity {
             if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.READ_MEDIA_VIDEO);
         } else {
             if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
         }
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.READ_PHONE_STATE);
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.ACCESS_FINE_LOCATION);
@@ -508,12 +545,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getVersion() {
-            return "2.0.7";
+            return "2.0.8";
         }
 
         @JavascriptInterface
         public String getAppVersion() {
-            return "2.0.7";
+            return "2.0.8";
         }
 
         @JavascriptInterface
@@ -537,6 +574,83 @@ public class MainActivity extends Activity {
             String model = Build.MODEL == null ? "" : Build.MODEL.trim();
             if (!maker.isEmpty() && model.toLowerCase().startsWith(maker.toLowerCase())) return model;
             return (maker + " " + model).trim();
+        }
+
+        @JavascriptInterface
+        public void saveBase64(final String data, final String filename, final String mime) {
+            try {
+                String b64 = data == null ? "" : data;
+                int comma = b64.indexOf(',');
+                if (b64.startsWith("data:") && comma > 0) b64 = b64.substring(comma + 1);
+                byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                String name = (filename == null || filename.trim().isEmpty()) ? ("jileyuan-" + System.currentTimeMillis() + ".png") : filename.trim();
+                String mt = (mime == null || mime.trim().isEmpty()) ? "image/png" : mime.trim();
+                boolean isVideo = mt.startsWith("video/");
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mt);
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/Jileyuan");
+                    v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri coll = isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    Uri uri = getContentResolver().insert(coll, v);
+                    if (uri == null) throw new Exception("insert failed");
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) throw new Exception("open failed");
+                        os.write(bytes);
+                        os.flush();
+                    }
+                    v.clear();
+                    v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    getContentResolver().update(uri, v, null, null);
+                    final String msg = "已保存到相册：" + name;
+                    runOnUiThread(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show(); } });
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES), "Jileyuan");
+                    if (!dir.exists()) dir.mkdirs();
+                    File f = new File(dir, name);
+                    try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(bytes); }
+                    MediaScannerConnection.scanFile(MainActivity.this, new String[]{f.getAbsolutePath()}, new String[]{mt}, null);
+                    final String msg = "已保存到相册：" + name;
+                    runOnUiThread(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show(); } });
+                }
+            } catch (Exception e) {
+                final String em = e.getMessage() == null ? "" : e.getMessage();
+                runOnUiThread(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, "保存失败：" + em, Toast.LENGTH_SHORT).show(); } });
+            }
+        }
+
+        @JavascriptInterface
+        public void downloadUrl(final String url, final String filename) {
+            if (url == null) return;
+            if (url.startsWith("blob:") || url.startsWith("data:")) return;
+            try {
+                String name = (filename == null || filename.trim().isEmpty()) ? URLUtil.guessFileName(url, null, null) : filename.trim();
+                DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                req.setTitle(name);
+                req.setDescription("极乐园下载");
+                if (Build.VERSION.SDK_INT >= 29 || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                    req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+                }
+                DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                dm.enqueue(req);
+                final String msg = "开始下载：" + name;
+                runOnUiThread(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show(); } });
+            } catch (Exception e) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) {}
+            }
+        }
+
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            if (url == null) return;
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface
